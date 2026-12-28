@@ -986,5 +986,43 @@ class ThinkingRejectionCacheTests(unittest.TestCase):
         self.assertEqual(post.call_args.kwargs["json"]["thinking"], {"type": "disabled"})
 
 
+
+class CoerceIntTests(unittest.TestCase):
+    def test_infinite_thinking_budget_falls_back_to_default(self):
+        # YAML .inf/-.inf parse to float infinity; int() raises OverflowError,
+        # which used to escape _coerce_int and crash resolve_thinking_options.
+        for value in (float("inf"), float("-inf")):
+            with self.subTest(value=value):
+                mode, budget = credentials.resolve_thinking_options(
+                    {"ai": {"thinking_budget": value}}
+                )
+                self.assertEqual(budget, 2048)
+
+    def test_coerce_int_keeps_clamping_finite_values(self):
+        self.assertEqual(credentials._coerce_int(999999, 2048, 1024, 32768), 32768)
+        self.assertEqual(credentials._coerce_int("bad", 2048, 1024, 32768), 2048)
+        self.assertEqual(credentials._coerce_int(float("nan"), 2048, 1024, 32768), 2048)
+
+class BlankModelMatchTests(unittest.TestCase):
+    def test_blank_model_never_matches_first_available(self):
+        # "" is a substring of every normalized candidate, so a cleared
+        # model field used to silently resolve to the gateway's first
+        # model instead of staying blank for the caller to default/error.
+        available = ["expensive-model-x", "claude-sonnet-4-6"]
+        for blank in ("", " ", "---", "._-"):
+            with self.subTest(blank=blank):
+                self.assertIsNone(credentials._match_model_name(blank, available))
+
+    def test_real_alias_still_matches(self):
+        self.assertEqual(
+            credentials._match_model_name("sonnet", ["claude-sonnet-4-6"]),
+            "claude-sonnet-4-6",
+        )
+        self.assertEqual(
+            credentials._match_model_name("claude-sonnet-4-6", ["claude-sonnet-4-6"]),
+            "claude-sonnet-4-6",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
