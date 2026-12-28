@@ -781,8 +781,11 @@ def score_jobs(
     db = get_db()
     try:
         resume = _load_resume(config)
-        if not resume:
-            console.print("[red]无法读取简历文件[/red]")
+        if not resume.strip(" \t\r\n\f\v\ufeff"):
+            # A whitespace/BOM-only resume file is as unusable as a missing
+            # one: scoring against a blank resume would spend AI calls and
+            # filter jobs for lack of evidence that was never supplied.
+            console.print("[red]无法读取简历文件或简历内容为空[/red]")
             return 0, 0
 
         if rescore_filtered:
