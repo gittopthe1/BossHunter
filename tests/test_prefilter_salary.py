@@ -192,3 +192,39 @@ class SalaryFilterResultTests(unittest.TestCase):
             )
             self.assertEqual(score, 0, f"salary_ceil_ratio={bad!r}: {reason}")
             self.assertIn("薪资远超期望上限", reason)
+
+
+class UnparsedSalaryBoolTests(unittest.TestCase):
+    """filter_unparsed_salary 手写配置值解析：未知写法 fail-closed。"""
+
+    def test_typo_or_chinese_on_value_keeps_filter_enabled(self):
+        from bosshunter.ai.prefilter import salary_filter_result
+
+        # 拼写错误（ture）或中文「开启」此前被当作关闭，面议岗位静默放行；
+        # 未知字符串应与未知类型一致，默认保持过滤开启。
+        for value in ("ture", "开启", "启用", "maybe"):
+            with self.subTest(value=value):
+                score, _ = salary_filter_result(
+                    "面议", {"filter_unparsed_salary": value}
+                )
+                self.assertEqual(score, 0)
+
+    def test_explicit_off_values_still_disable_filter(self):
+        from bosshunter.ai.prefilter import salary_filter_result
+
+        for value in (False, "false", "no", "off", "0", "关闭", "否"):
+            with self.subTest(value=value):
+                score, _ = salary_filter_result(
+                    "面议", {"filter_unparsed_salary": value}
+                )
+                self.assertEqual(score, 100)
+
+    def test_explicit_on_values_enable_filter(self):
+        from bosshunter.ai.prefilter import salary_filter_result
+
+        for value in (True, "true", "yes", "on", "1", "是"):
+            with self.subTest(value=value):
+                score, _ = salary_filter_result(
+                    "面议", {"filter_unparsed_salary": value}
+                )
+                self.assertEqual(score, 0)

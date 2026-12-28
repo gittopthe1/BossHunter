@@ -115,7 +115,15 @@ def _as_bool(value: object) -> bool:
     if isinstance(value, (int, float)):
         return value != 0
     if isinstance(value, str):
-        return value.strip().lower() in {"1", "true", "yes", "on", "是"}
+        normalized = value.strip().lower()
+        if normalized in {"1", "true", "yes", "on", "是", "开启", "启用", "打开"}:
+            return True
+        if normalized in {"0", "false", "no", "off", "否", "关闭", "禁用", "不"}:
+            return False
+        # Unknown spellings (e.g. a "ture" typo in hand-edited YAML) must
+        # fail closed like unknown types below, not silently disable the
+        # hard filter this value guards.
+        return True
     return True
 
 
