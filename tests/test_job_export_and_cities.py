@@ -430,3 +430,35 @@ def test_export_education_filter_treats_like_wildcards_literally(tmp_path):
 		assert exported_ids("本科") == {"plain", "percent", "underscore"}
 	finally:
 		db.close()
+
+
+def test_export_greeting_failure_reason_falls_back_to_last_error(tmp_path):
+	db = get_db(tmp_path / "greeting-failure.db")
+	try:
+		insert_job(db, _job("send-failed"))
+		insert_job(db, _job("send-ok"))
+		# The sender records greeting/send failures in last_error; there is
+		# no greeting_failure_json column in the jobs table.
+		db.execute(
+			"UPDATE jobs SET last_error = ? WHERE id = ?",
+			("该岗位没有已生成的招呼语，无法发送", "send-failed"),
+		)
+		db.commit()
+		content, _, _ = export_jobs(db, format="csv", scope="all")
+	finally:
+		db.close()
+
+	rows = list(csv.reader(io.StringIO(content.decode("utf-8-sig"))))
+	id_column = rows[0].index("岗位 ID")
+	reason_column = rows[0].index("最近招呼语失败原因")
+	reasons = {row[id_column]: row[reason_column] for row in rows[1:]}
+	assert reasons == {"send-failed": "该岗位没有已生成的招呼语，无法发送", "send-ok": ""}
+
+
+def test_export_greeting_failure_json_still_takes_priority():
+	job = _job("json-first")
+	job["greeting_failure_json"] = json.dumps({"user_message": "招呼语生成超时"})
+	job["last_error"] = "旧的发送失败"
+	rows = list(csv.reader(io.StringIO(build_csv([job]).decode("utf-8-sig"))))
+	reason_column = rows[0].index("最近招呼语失败原因")
+	assert rows[1][reason_column] == "招呼语生成超时"

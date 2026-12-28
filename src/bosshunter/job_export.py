@@ -235,10 +235,15 @@ def _greeting_failure_reason(job: dict[str, Any]) -> str:
 		try:
 			payload = json.loads(str(value))
 			if isinstance(payload, dict):
-				return str(payload.get("user_message") or payload.get("message") or "")[:240]
+				reason = str(payload.get("user_message") or payload.get("message") or "")[:240]
+				if reason:
+					return reason
 		except (TypeError, json.JSONDecodeError):
 			pass
-	return ""
+	# jobs 表没有 greeting_failure_json 列；招呼语发送失败原因实际落在
+	# last_error（sender 经 update_job_last_error 写入，工作台也读它展示
+	# 「最近失败原因」）。只读 JSON 列会让导出这一列永远为空。
+	return str(job.get("last_error") or "").strip()[:240]
 
 
 def _row_values(job: dict[str, Any]) -> list[Any]:
