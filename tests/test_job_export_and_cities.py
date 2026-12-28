@@ -430,3 +430,53 @@ def test_export_education_filter_treats_like_wildcards_literally(tmp_path):
 		assert exported_ids("本科") == {"plain", "percent", "underscore"}
 	finally:
 		db.close()
+
+
+@pytest.mark.parametrize("filters", [
+	{"q": ["Python"]},
+	{"q": 123},
+	{"status": {"ready": 1}},
+	{"status": [True]},
+	{"city": [None]},
+	{"city": 123},
+	{"education": [123]},
+	{"min_score": True},
+	{"created_within": 3},
+	{"hr_active_within": ["3d"]},
+])
+def test_filtered_export_rejects_wrong_filter_value_types(tmp_path, filters):
+	db = get_db(tmp_path / "filter-types.db")
+	try:
+		insert_job(db, _job("typed-job"))
+		# Wrong-typed values used to be str()-coerced into nonsense filters
+		# that silently exported an empty set instead of reporting the error.
+		with pytest.raises(ValueError):
+			export_jobs(db, format="csv", scope="filtered", filters=filters)
+	finally:
+		db.close()
+
+
+def test_filtered_export_still_accepts_dashboard_filter_types(tmp_path):
+	db = get_db(tmp_path / "filter-types-ok.db")
+	try:
+		insert_job(db, _job("typed-ok"))
+		content, _, _ = export_jobs(
+			db,
+			format="csv",
+			scope="filtered",
+			filters={
+				"q": "",
+				"min_score": "",
+				"status": ["pending"],
+				"created_within": "",
+				"hr_active_within": "",
+				"source_platform": ["boss"],
+				"city": "北京",
+				"education": [],
+				"recruitment_type": [],
+			},
+		)
+	finally:
+		db.close()
+
+	assert _csv_ids(content) == {"typed-ok"}

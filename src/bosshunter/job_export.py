@@ -86,19 +86,37 @@ def _normalize_export_ids(job_ids: Iterable[Any] | None) -> list[str]:
 
 def _filtered_rows(conn: sqlite3.Connection, filters: dict[str, Any] | None = None) -> list[dict[str, Any]]:
 	filters = filters or {}
-	activity_filter = validate_hr_activity_filter(str(filters.get("hr_active_within") or "").strip())
+
+	# 筛选值类型不对时直接报错，不要 str() 强转：{"status": {"ready": 1}}、
+	# {"city": [null]}、{"q": ["Python"]} 强转后只会静默导出空集，
+	# 调用方无从知道是参数写错了而不是真的没有匹配岗位。
+	def text(name: str) -> str:
+		value = filters.get(name)
+		if value is None:
+			return ""
+		if not isinstance(value, str):
+			raise ValueError(f"{name} 参数必须是字符串")
+		return value.strip()
+
+	activity_filter = validate_hr_activity_filter(text("hr_active_within"))
 	conditions: list[str] = ["deleted_at IS NULL"]
 	params: list[Any] = []
-	keyword = str(filters.get("q") or filters.get("query") or "").strip()
+	keyword = text("q") or text("query")
 	if keyword:
 		keyword_clause, keyword_params = job_keyword_match_clause(keyword)
 		conditions.append(keyword_clause)
 		params.extend(keyword_params)
 	def values(name: str) -> list[str]:
 		value = filters.get(name)
-		if isinstance(value, list):
-			return [str(item).strip() for item in value if str(item).strip()]
-		return [str(value).strip()] if str(value or "").strip() else []
+		if value is None:
+			return []
+		if isinstance(value, str):
+			return [value.strip()] if value.strip() else []
+		if isinstance(value, (list, tuple)):
+			if any(not isinstance(item, str) for item in value):
+				raise ValueError(f"{name} 参数必须是字符串数组")
+			return [item.strip() for item in value if item.strip()]
+		raise ValueError(f"{name} 参数必须是字符串或字符串数组")
 
 	cities = values("city")
 	if cities:
@@ -136,6 +154,9 @@ def _filtered_rows(conn: sqlite3.Connection, filters: dict[str, Any] | None = No
 				params.append(f"%{_escape_like(value)}%")
 		conditions.append(f"({' OR '.join(education_conditions)})")
 	minimum_score = filters.get("min_score")
+	if isinstance(minimum_score, bool):
+		# float(True) == 1.0 会把布尔值悄悄变成 1 分门槛。
+		raise ValueError("min_score 必须是数字")
 	if minimum_score not in (None, ""):
 		try:
 			minimum_score = float(minimum_score)
@@ -145,7 +166,7 @@ def _filtered_rows(conn: sqlite3.Connection, filters: dict[str, Any] | None = No
 			raise ValueError("min_score 超出允许范围")
 		conditions.append("score >= ?")
 		params.append(minimum_score)
-	created_within = str(filters.get("created_within") or "").strip()
+	created_within = text("created_within")
 	if created_within == "today":
 		conditions.append("created_at >= datetime('now', 'localtime', 'start of day', 'utc')")
 	elif created_within in {"3d", "7d"}:
